@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visualizador de código</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css" media="(prefers-color-scheme: light)" id="hl-light">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" media="(prefers-color-scheme: dark)" id="hl-dark">
+<style>
+/*
+VOICE: calmo e técnico, como um editor de código aberto só para leitura.
+IDEA: a janela de um editor: árvore à esquerda, arquivo à direita.
+PICTURE: o próprio código, grande, com números de linha.
+COLOUR and TYPE: fundo neutro, um acento azul; Inter para interface, JetBrains Mono para código.
+LAYOUT: duas colunas acima de 760px; no celular, a árvore vira uma gaveta acima do código.
+*/
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1117);--side:light-dark(#f6f8fa,#161b22);--line:light-dark(#d0d7de,#30363d);--ink:light-dark(#1f2328,#e6edf3);--dim:light-dark(#656d76,#8d96a0);--acc:light-dark(#0969da,#4493f8);--sel:light-dark(#ddf4ff,#1f3048)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--side)}
+h1{font-size:16px;margin:0;font-weight:700}
+.sp{flex:1}
+button,select{font:inherit;font-size:14px;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible,select:focus-visible,.it:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+label.auto{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--dim)}
+.main{flex:1;display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);min-height:0}
+nav{border-right:1px solid var(--line);background:var(--side);overflow:auto;padding:6px 0}
+.it{display:flex;gap:6px;align-items:center;width:100%;border:0;border-radius:0;background:none;text-align:left;min-height:30px;padding:3px 10px;font-size:14px;white-space:nowrap}
+.it:hover{background:var(--sel)}
+.it.on{background:var(--sel);color:var(--acc);font-weight:600}
+.it .ic{width:14px;flex:none;color:var(--dim);font-family:'JetBrains Mono',monospace;font-size:12px}
+.it .nm{overflow:hidden;text-overflow:ellipsis}
+section.view{display:flex;flex-direction:column;min-height:0}
+.path{padding:8px 14px;border-bottom:1px solid var(--line);font:13px 'JetBrains Mono',monospace;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap}
+.path b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.code{flex:1;overflow:auto}
+pre{margin:0;font:13px/1.6 'JetBrains Mono',monospace;display:grid;grid-template-columns:auto 1fr}
+.ln{padding:12px 10px 12px 14px;text-align:right;color:var(--dim);user-select:none;border-right:1px solid var(--line);white-space:pre}
+pre code.hljs{padding:12px 14px;background:transparent;white-space:pre;overflow:visible}
+.msg{padding:40px 20px;max-width:560px;margin:0 auto;color:var(--dim);text-align:center}
+.msg h2{color:var(--ink);font-size:20px;margin:0 0 8px}
+.err{color:#cf222e}
+.small{font-size:13px;color:var(--dim)}
+#tog{display:none}
+@media(max-width:760px){.main{grid-template-columns:1fr;grid-template-rows:auto 1fr}nav{border-right:0;border-bottom:1px solid var(--line);max-height:45vh;display:none}nav.open{display:block}#tog{display:inline-block}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Visualizador de código</h1>
+  <button id="tog" aria-expanded="false">Pastas</button>
+  <select id="root" aria-label="Pasta raiz"><option value="">Pastas do projeto</option></select>
+  <span class="sp"></span>
+  <label class="auto"><input type="checkbox" id="auto"> Atualizar a cada 30 s</label>
+  <button id="ref">Atualizar</button>
+</header>
+<div class="main">
+  <nav id="tree" aria-label="Estrutura de pastas"></nav>
+  <section class="view">
+    <div class="path" id="path"><span>Nenhum arquivo aberto</span></div>
+    <div class="code" id="code">
+      <div class="msg" id="start">
+        <h2>Só leitura, direto das pastas do projeto</h2>
+        <p>O Claude trabalha e salva o código nas pastas do projeto. Aqui você vê a árvore e abre qualquer arquivo.</p>
+        <button class="primary" id="go">Abrir as pastas</button>
+        <p class="small">Na primeira vez, o Claude pede sua permissão para ler as pastas.</p>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let files=null, entries=[], open=new Set(), cur=null, curRev=null, timer=null, root='';
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+root=store.get('cv-root')||'';
+try{open=new Set(JSON.parse(store.get('cv-open')||'[]'))}catch(e){}
+const saveOpen=()=>store.set('cv-open',JSON.stringify([...open]));
+const SKIP=/(^|\/)(\.git|node_modules|__pycache__|\.venv|\.ipynb_checkpoints)(\/|$)/;
+const LANG={py:'python',js:'javascript',ts:'typescript',tsx:'typescript',jsx:'javascript',json:'json',md:'markdown',sql:'sql',sh:'bash',yml:'yaml',yaml:'yaml',toml:'ini',html:'xml',css:'css',txt:'plaintext',csv:'plaintext',r:'r'};
+function msg(html){$('code').innerHTML='<div class="msg">'+html+'</div>'}
+function errText(e){const c=e&&e.code;return c==='not_granted'?'Você não liberou a leitura das pastas. Recarregue a página para tentar de novo.':c==='not_found'?'Não encontrei essa pasta ou arquivo (um arquivo recém-salvo pode levar alguns segundos).':c==='rate_limited'?'Muitas leituras seguidas. Tente de novo em instantes.':'As pastas do projeto não responderam agora. Tente de novo.'}
+async function listAll(){
+  const out=[];let cursor;
+  do{const r=await files.list({path:root||undefined,recursive:true,cursor});out.push(...r.entries);cursor=r.cursor}while(cursor&&out.length<5000);
+  return out.filter(e=>!SKIP.test(e.path));
+}
+async function loadRoots(){
+  try{const r=await files.list({});const dirs=r.entries.filter(e=>e.isDirectory&&!SKIP.test(e.path));
+    $('root').innerHTML='<option value="">Pastas do projeto</option>'+dirs.map(d=>'<option value="'+esc(d.path)+'"'+(d.path===root?' selected':'')+'>'+esc(d.path)+'</option>').join('');
+  }catch(e){}
+}
+function rel(p){return root&&p.startsWith(root)?p.slice(root.length).replace(/^\//,''):p}
+function renderTree(){
+  const kids={};
+  for(const e of entries){const r=rel(e.path);const i=r.lastIndexOf('/');const parent=i<0?'':r.slice(0,i);(kids[parent]=kids[parent]||[]).push({...e,r,name:r.slice(i+1)})}
+  for(const k in kids)kids[k].sort((a,b)=>(b.isDirectory-a.isDirectory)||a.name.localeCompare(b.name));
+  const rows=[];
+  (function walk(p,d){for(const e of kids[p]||[]){
+    const pad='padding-left:'+(10+d*14)+'px';
+    if(e.isDirectory){const o=open.has(e.path);rows.push('<button class="it" data-d="'+esc(e.path)+'" style="'+pad+'" aria-expanded="'+o+'"><span class="ic">'+(o?'▾':'▸')+'</span><span class="nm">'+esc(e.name)+'</span></button>');if(o)walk(e.r,d+1)}
+    else rows.push('<button class="it'+(e.path===cur?' on':'')+'" data-f="'+esc(e.path)+'" style="'+pad+'"><span class="ic">·</span><span class="nm">'+esc(e.name)+'</span></button>');
+  }})('',0);
+  $('tree').innerHTML=rows.length?rows.join(''):'<p class="msg small">Pasta vazia.</p>';
+}
+async function refresh(){
+  if(!files)return;
+  try{entries=await listAll();renderTree();if(cur)await show(cur,true)}catch(e){msg('<p class="err">'+esc(errText(e))+'</p>')}
+}
+async function show(path,quiet){
+  try{
+    const r=await files.read(path,{length:2*1024*1024});
+    if(quiet&&r.revision===curRev)return;
+    cur=path;curRev=r.revision;
+    const kb=(r.size/1024).toFixed(1).replace('.',',');
+    $('path').innerHTML='<b>'+esc(path)+'</b><span>'+kb+' KB</span>'+(r.size>r.bytes.length?'<span>mostrando os primeiros 2 MB</span>':'');
+    let text=new TextDecoder().decode(r.bytes);
+    const ext=(path.split('.').pop()||'').toLowerCase();
+    if(ext==='ipynb'){try{const nb=JSON.parse(text);text=nb.cells.map((c,i)=>'# ── célula '+(i+1)+' ('+c.cell_type+') ──\n'+[].concat(c.source).join('')).join('\n\n')}catch(e){}}
+    if(/\u0000/.test(text.slice(0,2000))){$('code').innerHTML='<div class="msg">Arquivo binário: não dá para mostrar como texto.</div>';renderTree();return}
+    const lang=ext==='ipynb'?'python':(LANG[ext]||'plaintext');
+    let html=esc(text);
+    if(window.hljs&&text.length<400000){try{html=hljs.highlight(text,{language:lang,ignoreIllegals:true}).value}catch(e){}}
+    const n=text.split('\n').length;
+    $('code').innerHTML='<pre><span class="ln">'+Array.from({length:n},(_,i)=>i+1).join('\n')+'</span><code class="hljs">'+html+'</code></pre>';
+    renderTree();
+    if(matchMedia('(max-width:760px)').matches){$('tree').classList.remove('open');$('tog').setAttribute('aria-expanded','false')}
+  }catch(e){if(!quiet)msg('<p class="err">'+esc(errText(e))+'</p>')}
+}
+$('tree').addEventListener('click',ev=>{
+  const b=ev.target.closest('.it');if(!b)return;
+  if(b.dataset.d){const p=b.dataset.d;open.has(p)?open.delete(p):open.add(p);saveOpen();renderTree()}
+  else if(b.dataset.f)show(b.dataset.f);
+});
+$('tog').addEventListener('click',()=>{const o=$('tree').classList.toggle('open');$('tog').setAttribute('aria-expanded',o)});
+$('root').addEventListener('change',e=>{root=e.target.value;store.set('cv-root',root);cur=null;refresh()});
+$('ref').addEventListener('click',refresh);
+$('auto').addEventListener('change',e=>{clearInterval(timer);timer=e.target.checked?setInterval(refresh,30000):null});
+$('go').addEventListener('click',async()=>{
+  $('go').disabled=true;
+  files=await claude.use('files');
+  if(!files){msg('<h2>Indisponível aqui</h2><p>Esta visualização não consegue ler as pastas do projeto. Abra o visualizador dentro do projeto no Claude, logado na sua conta.</p>');return}
+  await loadRoots();
+  await refresh();
+  if(!cur)msg('<p>Escolha um arquivo na árvore.</p>');
+  $('tree').classList.add('open');$('tog').setAttribute('aria-expanded','true');
+});
+}
+</script>
+</body>
+</html>
